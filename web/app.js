@@ -30,19 +30,24 @@ function draw() {
   const left = 46;
   const right = width - 14;
   const top = 20;
-  const bottom = height - 30;
-  const values = result.losses.map(loss => Math.log10(Math.max(loss, 1e-12)));
+  const firstZero = result.losses.indexOf(0);
+  const bottom = height - (firstZero < 0 ? 30 : 56);
+  const values = result.losses
+    .slice(0, firstZero < 0 ? result.losses.length : firstZero)
+    .map(loss => Math.log10(loss));
   const min = Math.floor(Math.min(0, ...values));
   const max = Math.ceil(Math.max(1, ...values));
-  const x = index => left + (right - left) * index / (values.length - 1);
-  const y = value => bottom - (bottom - top) * (value - min) / (max - min);
+  const tickStep = Math.ceil((max - min) / 4);
+  const lower = max - Math.ceil((max - min) / tickStep) * tickStep;
+  const steps = result.losses.length - 1;
+  const x = index => left + (right - left) * index / steps;
+  const y = value => bottom - (bottom - top) * (value - lower) / (max - lower);
 
   context.font = "12px system-ui";
   context.textBaseline = "middle";
   context.fillStyle = "#b1c9ba";
   context.strokeStyle = "#426054";
-  const tickStep = Math.ceil((max - min) / 4);
-  for (let exponent = max; exponent >= min; exponent -= tickStep) {
+  for (let exponent = max; exponent >= lower; exponent -= tickStep) {
     const at = y(exponent);
     context.beginPath();
     context.moveTo(left, at);
@@ -51,7 +56,7 @@ function draw() {
     context.fillText("1e" + exponent, 0, at);
   }
   context.fillText("0", left, height - 11);
-  const lastStep = String(values.length - 1);
+  const lastStep = String(steps);
   context.fillText(lastStep, right - context.measureText(lastStep).width, height - 11);
 
   const area = context.createLinearGradient(0, top, 0, bottom);
@@ -59,7 +64,7 @@ function draw() {
   area.addColorStop(1, "#b1edaa00");
   context.beginPath();
   values.forEach((value, index) => context.lineTo(x(index), y(value)));
-  context.lineTo(right, bottom);
+  context.lineTo(x(values.length - 1), bottom);
   context.lineTo(left, bottom);
   context.closePath();
   context.fillStyle = area;
@@ -71,6 +76,37 @@ function draw() {
   context.lineWidth = 2.5;
   context.lineJoin = "round";
   context.stroke();
+
+  context.fillStyle = "#b6ef9b";
+  context.beginPath();
+  context.arc(left, y(values[0]), 3, 0, Math.PI * 2);
+  context.fill();
+
+  if (firstZero >= 0) {
+    const zeroY = bottom + 24;
+    context.strokeStyle = "#426054";
+    context.lineWidth = 1;
+    context.setLineDash([3, 4]);
+    context.beginPath();
+    context.moveTo(left, zeroY);
+    context.lineTo(right, zeroY);
+    context.stroke();
+    context.setLineDash([]);
+    context.fillStyle = "#b1c9ba";
+    context.fillText("0", 0, zeroY);
+
+    const zeroX = x(firstZero);
+    context.strokeStyle = "#b6ef9b";
+    context.lineWidth = 2.5;
+    context.beginPath();
+    context.moveTo(zeroX, zeroY);
+    context.lineTo(right, zeroY);
+    context.stroke();
+    context.fillStyle = "#b6ef9b";
+    context.beginPath();
+    context.arc(zeroX, zeroY, 3, 0, Math.PI * 2);
+    context.fill();
+  }
 }
 
 function train() {
@@ -113,10 +149,17 @@ function showResult(event) {
   const final = result.losses.at(-1);
   document.querySelector("#initial-loss").textContent = display(initial);
   document.querySelector("#final-loss").textContent = display(final);
-  document.querySelector("#final-weight").textContent = display(result.weight);
+  const finalWeight = display(result.weight);
+  document.querySelector("#final-weight").textContent =
+    result.weight !== 3 && finalWeight === "3" ? "≈ 3" : finalWeight;
+  const firstZero = result.losses.indexOf(0);
+  document.querySelector("#scale-caption").textContent =
+    firstZero < 0 ? "Log scale" : "Log scale · zero shown separately";
+  const zeroNote = firstZero < 0 ? "" : " Loss first reaches zero at step " + firstZero + ".";
   chart.setAttribute("aria-label", "Loss over " + (result.losses.length - 1) +
-    " training steps, from " + display(initial) + " to " + display(final) + ".");
-  status.textContent = final < initial ? "Loss decreased." :
+    " training steps, from " + display(initial) + " to " + display(final) + "." + zeroNote);
+  status.textContent = firstZero >= 0 ? "Reached the target at step " + firstZero + "." :
+    final < initial ? "Loss decreased." :
     final > initial ? "Loss increased. Try a smaller learning rate." : "Loss stayed the same.";
   run.disabled = false;
   draw();
